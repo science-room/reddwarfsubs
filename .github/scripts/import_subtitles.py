@@ -27,7 +27,19 @@ ALTER TABLE `{TABLE}`
   ADD KEY `episodets` (`episode`,`ts_in`,`ts_out`);
 ALTER TABLE `{TABLE}` ADD FULLTEXT KEY `search_lines` (`search_lines`);
 ALTER TABLE `{TABLE}` ADD FULLTEXT KEY `ft_search_lines` (`search_lines`);
+ALTER TABLE `{TABLE}`
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT={{next_id}};
 """
+
+ESCAPES = {
+    "\\": "\\\\",
+    "'": "\\'",
+    '"': '\\"',
+    "\0": "\\0",
+    "\n": "\\n",
+    "\r": "\\r",
+    "\x1a": "\\Z",
+}
 
 
 def srt_time_to_ms(value):
@@ -67,7 +79,7 @@ def read_episodes():
 
 
 def sql_string(value):
-    return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+    return "'" + "".join(ESCAPES.get(char, char) for char in value) + "'"
 
 
 def sql_row(row):
@@ -83,10 +95,15 @@ def write_sql(path, rows):
     with path.open("w", encoding="utf-8", newline="\n") as out:
         out.write("-- Rebuilds subtitles_new from the SRT files in this repository.\n")
         out.write("-- Running this file drops and recreates the table, then inserts every subtitle line.\n\n")
-        out.write("SET NAMES utf8mb4;\n")
+        out.write("SET SQL_MODE = \"NO_AUTO_VALUE_ON_ZERO\";\n")
+        out.write("START TRANSACTION;\n")
         out.write("SET time_zone = \"+00:00\";\n\n")
+        out.write("/*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;\n")
+        out.write("/*!40101 SET @OLD_CHARACTER_SET_RESULTS=@@CHARACTER_SET_RESULTS */;\n")
+        out.write("/*!40101 SET @OLD_COLLATION_CONNECTION=@@COLLATION_CONNECTION */;\n")
+        out.write("/*!40101 SET NAMES utf8mb4 */;\n\n")
         out.write(f"DROP TABLE IF EXISTS `{TABLE}`;\n")
-        out.write(CREATE_TABLE)
+        out.write(CREATE_TABLE.format(next_id=len(rows) + 1))
         out.write("\n")
         for start in range(0, len(rows), ROWS_PER_INSERT):
             batch = rows[start:start + ROWS_PER_INSERT]
@@ -95,6 +112,10 @@ def write_sql(path, rows):
                 f"INSERT INTO `{TABLE}` (`episode`, `line_1`, `line_2`, `search_lines`, "
                 f"`ts_in`, `ts_out`, `line_1_character`, `line_2_character`) VALUES\n{values};\n"
             )
+        out.write("COMMIT;\n\n")
+        out.write("/*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;\n")
+        out.write("/*!40101 SET CHARACTER_SET_RESULTS=@OLD_CHARACTER_SET_RESULTS */;\n")
+        out.write("/*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;\n")
 
 
 def main():
